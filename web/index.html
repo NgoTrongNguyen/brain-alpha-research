@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Điều khiển phiên nghiên cứu Alpha trên WorldQuant BRAIN từ localhost.">
+  <title>Alpha Research</title>
+  <link rel="stylesheet" href="/app.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">α</span>
+      <div>
+        <h1>Alpha Research</h1>
+        <p>WorldQuant BRAIN</p>
+      </div>
+    </div>
+    <div class="header-actions">
+      <div class="connection" id="connection" data-connected="false" role="status">
+        <span class="dot"></span>
+        <span id="connection-label">Đang kết nối</span>
+      </div>
+      <button class="secondary-button compact" type="button" id="open-profile" hidden>Cài đặt</button>
+    </div>
+  </header>
+
+  <main id="profile-screen" class="profile-screen" hidden>
+    <section class="panel" aria-labelledby="profile-title">
+      <div class="panel-heading"><h2 id="profile-title">Đăng nhập BRAIN</h2></div>
+      <form id="profile-form" method="post" action="/api/profile">
+        <div id="profile-inputs" class="form-sections">
+          <fieldset id="account-fields">
+            <legend>Tài khoản BRAIN</legend>
+            <label class="field">Email
+              <input type="email" id="email" name="email" autocomplete="username" spellcheck="false" maxlength="254" required>
+            </label>
+            <div class="field">
+              <label for="password">Mật khẩu</label>
+              <div class="password-field">
+                <input type="password" id="password" name="password" autocomplete="current-password" maxlength="512" required>
+                <button class="text-button" type="button" id="show-password" aria-controls="password" aria-pressed="false">Hiện</button>
+              </div>
+            </div>
+            <label class="checkbox account-choice" id="remember-email-label" hidden>
+              <input type="checkbox" id="remember-email"> Ghi nhớ email
+            </label>
+          </fieldset>
+          <fieldset id="telegram-fields">
+            <legend>Telegram <span class="optional">Tùy chọn</span></legend>
+            <label class="field">Telegram bot token<input type="password" id="bot-token" autocomplete="off" maxlength="160"></label>
+            <label class="field">Chat ID<input type="text" id="chat-id" inputmode="numeric" autocomplete="off" maxlength="20"></label>
+            <button class="secondary-button compact" type="button" id="get-chat-id">Lấy Chat ID sau khi gửi /start</button>
+            <div id="telegram-pairing" class="field-note" hidden>
+              <p>Mở <a id="telegram-bot-link" target="_blank" rel="noopener noreferrer"></a> rồi bấm <strong>Start</strong> trong Telegram.</p>
+              <p>Nếu không thấy nút Start, gửi mã này vào chat với bot rồi bấm <strong>Xác nhận Chat ID</strong>.</p>
+              <input type="text" id="telegram-pairing-code" aria-label="Mã kết nối Telegram" readonly>
+              <p id="telegram-pairing-status" role="status"></p>
+            </div>
+            <p id="telegram-profile-note" class="field-note">Điền cả hai ô để tự bật thông báo và nhận lệnh từ bot.</p>
+            <label id="disable-telegram-label" class="checkbox account-choice" hidden>
+              <input type="checkbox" id="disable-telegram"> Tắt Telegram
+            </label>
+          </fieldset>
+        </div>
+        <div class="form-actions">
+          <p id="profile-error" class="form-error" role="alert" hidden></p>
+          <div class="button-row">
+            <button type="submit" class="primary-button" id="save-profile">Đăng nhập và lưu</button>
+            <button type="button" class="secondary-button" id="cancel-profile" hidden>Quay lại</button>
+          </div>
+        </div>
+      </form>
+    </section>
+  </main>
+
+  <main id="workspace" class="workspace" hidden>
+    <section class="settings panel" aria-labelledby="settings-title">
+      <div class="panel-heading"><h2 id="settings-title">Thiết lập phiên chạy</h2></div>
+      <form id="run-form" action="/api/run" method="post">
+        <div class="form-sections">
+          <div id="legacy-account"></div>
+          <fieldset id="run-fields">
+            <legend>Cấu hình</legend>
+            <label class="field">Universe
+              <select name="universe" id="universe">
+                <option value="TOP3000">USA TOP3000 · Delay 1</option>
+                <option value="TOP1000">USA TOP1000 · Delay 1</option>
+              </select>
+            </label>
+            <div class="field-grid">
+              <label class="field">Mục tiêu Alpha
+                <input type="number" name="target" id="target" min="1" max="100" step="1" value="1">
+              </label>
+              <label class="field">Chạy đồng thời
+                <select name="parallel" id="parallel">
+                  <option value="1">1</option>
+                  <option value="2" selected>2</option>
+                  <option value="3">3</option>
+                </select>
+              </label>
+              <label class="field">Mô phỏng mỗi đợt
+                <input type="number" name="limit" id="limit" min="1" max="100" step="1" value="3" required>
+              </label>
+              <label class="field">Chờ mỗi đợt (giây)
+                <input type="number" name="waitSeconds" id="wait-seconds" min="1" max="3600" step="1" value="600" required>
+              </label>
+            </div>
+            <div class="options">
+              <label class="checkbox"><input type="checkbox" name="autoSubmit" id="auto-submit"> Tự Submit Alpha đạt chuẩn</label>
+              <label class="checkbox"><input type="checkbox" name="goodOnly" id="good-only"> Chỉ tính grade trước nộp từ Good trở lên</label>
+              <label class="checkbox" id="telegram-option"><input type="checkbox" id="telegram"> Báo kết quả phiên qua Telegram</label>
+              <label class="checkbox"><input type="checkbox" name="watch" id="watch"> Chạy liên tục khi bỏ trống mục tiêu</label>
+              <label class="checkbox"><input type="checkbox" name="newTarget" id="new-target"> Bắt đầu mục tiêu mới</label>
+            </div>
+            <div id="legacy-telegram"></div>
+            <p class="field-note" id="target-note">Mục tiêu đếm Alpha mới đạt chuẩn.</p>
+          </fieldset>
+        </div>
+
+        <div class="form-actions">
+          <p id="form-error" class="form-error" role="alert" hidden></p>
+          <div class="button-row">
+            <button type="submit" class="primary-button" id="start-run">Chạy nghiên cứu</button>
+            <button type="button" class="secondary-button" id="stop-run" disabled>Dừng</button>
+          </div>
+        </div>
+      </form>
+    </section>
+
+    <section class="console panel" aria-labelledby="console-title">
+      <header class="panel-heading console-heading">
+        <h2 id="console-title">Terminal</h2>
+        <button class="secondary-button compact" id="copy-log" type="button" disabled>Sao chép log</button>
+      </header>
+      <div class="console-status">
+        <span class="run-status" id="run-status" data-phase="idle" role="status"><span class="dot"></span><span id="phase-label">Sẵn sàng</span></span>
+        <span id="goal-status">Chưa có phiên chạy</span>
+      </div>
+      <div class="terminal" id="terminal" tabindex="0" aria-label="Log trực tiếp của phiên nghiên cứu">
+        <span class="terminal-empty" id="terminal-empty">Nhập cấu hình và chọn Chạy nghiên cứu để xem log ở đây.</span>
+        <div id="terminal-lines"></div>
+      </div>
+      <footer class="console-footer">
+        <span id="run-context">Luồng dùng kho Alpha hiện tại.</span>
+        <span id="log-count">0 dòng</span>
+      </footer>
+    </section>
+  </main>
+</body>
+</html>

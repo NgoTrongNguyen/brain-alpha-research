@@ -1,0 +1,9 @@
+.env
+.env.*
+.research/
+node_modules/
+*.sqlite
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
+*.log

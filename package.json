@@ -1,0 +1,11 @@
+{
+  "name": "brain-alpha-research",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "research": "node research.mjs",
+    "web": "node local-web.mjs",
+    "test": "node --test"
+  }
+}
