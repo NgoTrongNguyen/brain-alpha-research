@@ -6,6 +6,9 @@ const rememberEmail = el("remember-email");
 const target = el("target");
 const autoSubmit = el("auto-submit");
 const goodOnly = el("good-only");
+const complexity = el("complexity");
+const complexityLabels = { auto: "Tự động", compact: "Gọn", balanced: "Cân bằng", deep: "Sâu" };
+const complexityKey = "alpha-research.complexity";
 let remoteSetup = false;
 let dashboardState;
 let editingProfile = false;
@@ -26,12 +29,17 @@ let lines = [];
 let copyTimer;
 
 try {
+  const savedComplexity = localStorage.getItem(complexityKey);
+  if (Object.hasOwn(complexityLabels, savedComplexity)) complexity.value = savedComplexity;
   const savedEmail = localStorage.getItem(emailKey);
   if (savedEmail) {
     email.value = savedEmail;
     rememberEmail.checked = true;
   }
 } catch {}
+complexity.addEventListener("change", () => {
+  try { localStorage.setItem(complexityKey, complexity.value); } catch {}
+});
 
 function remember() {
   try {
@@ -170,7 +178,7 @@ function renderState(state) {
   if (state.options?.goodOnly) label += " · Good trở lên";
   el("goal-status").textContent = state.options ? label : "Chưa có phiên chạy";
   el("run-context").textContent = state.options
-    ? `${state.options.universe} · Delay 1 · ${state.options.parallel} mô phỏng đồng thời`
+    ? `${state.options.universe} · Delay 1 · ${state.options.parallel} mô phỏng đồng thời · ${complexityLabels[state.options.complexity] ?? "Tự động"}`
     : state.telegramRemote ? "Có thể gửi lệnh qua Telegram." : "Luồng dùng kho Alpha hiện tại.";
   updateButtons();
 }
@@ -306,6 +314,7 @@ form.addEventListener("submit", async (event) => {
     target: target.value ? Number(target.value) : null,
     limit: Number(el("limit").value),
     parallel: Number(el("parallel").value),
+    complexity: complexity.value,
     waitSeconds: Number(el("wait-seconds").value),
     autoSubmit: autoSubmit.checked,
     goodOnly: goodOnly.checked,

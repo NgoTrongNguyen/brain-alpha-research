@@ -5,6 +5,21 @@ import { adjustParameter, fieldParameters, fieldTuningCandidates, tunableFields,
 import { settings } from "../lib/hypotheses.mjs";
 import { plan } from "../lib/workflow.mjs";
 import { ResearchStore } from "../lib/store.mjs";
+import { expressionOperations } from "../lib/simulation-rules.mjs";
+
+test("automated field edits share identical calculations without hoisting a local input", () => {
+  const source = "rank(volume) + ts_mean(volume, 5) + rank(volume / close)";
+  const sites = tunableFields(source).get("volume");
+  const expanded = tuneField(source, sites, fieldMethods[0], 10);
+  const compact = tuneField(source, sites, fieldMethods[0], 10, true);
+  assert.match(compact, /^ft_cached_1 = \(ts_mean\(volume, 10\)\);/);
+  assert.equal((compact.match(/ts_mean\(volume, 10\)/g) ?? []).length, 1);
+  assert.equal(expressionOperations(expanded).count - expressionOperations(compact).count, 2);
+  const withLocal = "x = rank(close); // keep local assignment\nrank(volume) + volume";
+  const withSites = tunableFields(withLocal).get("volume");
+  const rule = { formula: "ts_mean(X, W)", rule: "Y * x" };
+  assert.doesNotMatch(tuneField(withLocal, withSites, rule, 10, true), /ft_cached_/);
+});
 
 test("500 distinct field formulas render for an unfamiliar numeric field and cover both turnover directions", () => {
   const source = "rank(new_metric_42)";

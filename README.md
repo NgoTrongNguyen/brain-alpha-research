@@ -14,6 +14,8 @@ Lệnh mở dashboard tại [localhost:8767](http://127.0.0.1:8767). Đăng nh�
 
 Khi Telegram đã được kết nối, nhắn `/help` cho bot để xem các lệnh. Ví dụ, `/run 2 top3000` tìm hai Alpha đạt chuẩn, `/batch 5 top1000 parallel=2` chạy một đợt tối đa năm mô phỏng mới, và `/status` xem tiến độ. Thêm `submit` vào lệnh để bật tự nộp. Máy chạy dashboard cần bật và có mạng để nhận lệnh.
 
+Trong **Độ phức tạp công thức**, chế độ mặc định **Tự động** luân phiên theo từng mô phỏng giữa Gọn (tối đa 24 operator), Cân bằng (25–48) và Sâu (49–64). Luồng thử nhóm tiếp theo khi một nhóm thiếu ứng viên. Vị trí luân phiên được lưu theo Universe. Bạn có thể chọn chế độ cố định trên web hoặc thêm `ops=compact`, `ops=balanced`, `ops=deep` vào lệnh Telegram.
+
 ## Dòng lệnh
 
 ~~~powershell

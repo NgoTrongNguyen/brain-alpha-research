@@ -2,12 +2,13 @@ import { resolve } from "node:path";
 import { text as readStreamText } from "node:stream/consumers";
 import { setTimeout as wait } from "node:timers/promises";
 import { parseArgs } from "node:util";
-import { BrainClient, BrainError } from "./lib/brain.mjs";
+import { BrainClient, BrainError, BrainNetworkError } from "./lib/brain.mjs";
 import { startTelegram, telegramConfig } from "./lib/telegram.mjs";
 import { refreshFields } from "./lib/field-research.mjs";
 import { fieldMethods, objectives, profilesByGate } from "./lib/field-methods.mjs";
 import { adjustParameter, fieldParameters, tunableFields, tuneField } from "./lib/field-tuning.mjs";
 import { benchmark } from "./lib/benchmark.mjs";
+import { fitOperatorBudget, operatorProfiles } from "./lib/operator-budget.mjs";
 import { ResearchStore } from "./lib/store.mjs";
 import { hasSubmissionsToProcess } from "./lib/submission.mjs";
 import { attach, plan, run, syncAccount } from "./lib/workflow.mjs";
@@ -57,6 +58,7 @@ attach   Nối Alpha ID vào job bị gián đoạn trong trường hợp đã c
 --new-target: bắt đầu đếm từ kho hiện tại. Bỏ tùy chọn này khi tiếp tục mục tiêu cũ.
 --wait: ngân sách chờ mô phỏng mỗi đợt, tính bằng giây.
 --parallel: số mô phỏng đồng thời, từ 1 đến 3. Mặc định 2.
+--complexity: auto (mặc định cho V2), compact (tối đa 24), balanced (tối đa 48), deep (tối đa 64).
 --watch: tiếp tục theo đợt và tôn trọng thời gian chờ của BRAIN.
 --db: đổi đường dẫn SQLite. Mặc định .research/brain.sqlite trong workspace.
 run, sync và attach cần BRAIN_EMAIL, BRAIN_PASSWORD trong môi trường tiến trình
@@ -115,6 +117,7 @@ async function main(argv) {
       help: { type: "boolean", short: "h" },
       limit: { type: "string", default: "3" },
       parallel: { type: "string", default: "2" },
+      complexity: { type: "string" },
       engine: { type: "string", default: "v2" },
       target: { type: "string" },
       "new-target": { type: "boolean" },
@@ -154,6 +157,10 @@ async function main(argv) {
   if (values.target !== undefined && command !== "run") throw new Error("--target chỉ dùng với run.");
   if (values["new-target"] && values.target === undefined) throw new Error("--new-target yêu cầu --target.");
   if (!["TOP3000", "TOP1000"].includes(values.universe)) throw new Error("Chọn TOP3000 hoặc TOP1000.");
+  if (values.complexity !== undefined && !Object.hasOwn(operatorProfiles, values.complexity)) {
+    throw new Error("Chọn --complexity auto, compact, balanced hoặc deep.");
+  }
+  const complexity = values.complexity ?? (values.engine === "v2" ? "auto" : undefined);
   if (!["v2", "legacy"].includes(values.engine)) throw new Error("Chọn bộ sinh v2 hoặc legacy.");
   const limit = positiveInteger(values.limit, "--limit", 100);
   const parallel = positiveInteger(values.parallel, "--parallel", 3);
@@ -202,7 +209,7 @@ async function main(argv) {
   const store = new ResearchStore(values.db === ":memory:" ? values.db : resolve(values.db));
   try {
     if (command === "plan") {
-      print(plan(store, values.universe, values.engine, goodOnly).slice(0, limit));
+      print(plan(store, values.universe, values.engine, goodOnly, complexity).slice(0, limit));
       return;
     }
     if (command === "os") {
@@ -256,9 +263,13 @@ async function main(argv) {
     };
     const refreshAccount = async () => {
       try {
-        const { total, submitted, unsubmitted } = await syncAccount(store, brain, session.signal, goodOnly);
+        const { total, submitted, unsubmitted } = await syncAccount(store, brain, session.signal, goodOnly, console.log);
         console.log(`Đã đọc ${total} Alpha của tài khoản · ${submitted} đã nộp · ${unsubmitted} chưa nộp.`);
       } catch (error) {
+        if (error instanceof BrainNetworkError && command !== "sync") {
+          console.log(error.message + " Tạm dùng dữ liệu tài khoản đã lưu.");
+          return;
+        }
         if (command === "sync" || !(error instanceof BrainError) || ![403, 404, 405].includes(error.status)) throw error;
         console.error("API chưa mở danh sách Alpha của tài khoản. Luồng dùng dữ liệu đã lưu.");
       }
@@ -276,6 +287,10 @@ async function main(argv) {
         if (update.pages) console.log(`Đã đọc ${update.pages} trang danh mục BRAIN · ${store.fieldCatalog(values.universe).length} trường phù hợp trong ${values.universe}.`);
         return update.more;
       } catch (error) {
+        if (error instanceof BrainNetworkError) {
+          console.log(error.message + " Tiếp tục với danh mục trường đã lưu.");
+          return false;
+        }
         if (!(error instanceof BrainError) || ![400, 403, 404, 405].includes(error.status)) throw error;
         console.log(`Danh mục trường trả HTTP ${error.status}. Luồng tiếp tục với dữ liệu đã lưu.`);
         return false;
@@ -296,9 +311,14 @@ async function main(argv) {
     };
     let catalogRequested = values.engine === "v2";
     let moreFieldPages = false;
+    let resyncRequested = false;
     do {
       let result;
       try {
+        if (resyncRequested) {
+          resyncRequested = false;
+          await refreshAccount();
+        }
         if (catalogRequested) {
           moreFieldPages = await expandCatalog();
           catalogRequested = false;
@@ -312,11 +332,17 @@ async function main(argv) {
           targetTotal,
           autoSubmit,
           goodOnly,
+          complexity,
           gradeRetry,
           signal: session.signal,
           report: (message) => console.log(message),
         });
       } catch (error) {
+        if (continuous && error instanceof BrainNetworkError) {
+          console.log(error.message + " Đã giữ tiến độ. Thử kết nối lại sau 20 giây.");
+          await wait(20_000, undefined, { signal: session.signal });
+          continue;
+        }
         if (continuous && await renewSession(error)) continue;
         if (!(continuous && error instanceof BrainError && error.status === 429)) throw error;
         const seconds = error.retryAfter || 60;
@@ -329,11 +355,16 @@ async function main(argv) {
       if (result.waitingSubmission) console.log(`Đang chờ BRAIN xác nhận Submit Alpha ${result.waitingSubmission}.`);
       if (goal && reportProgress() >= goal.desired) break;
       if (!continuous || session.signal.aborted) break;
+      if (result.resync) {
+        resyncRequested = true;
+        await wait(Math.max(1_000, (result.retryAt ?? Date.now()) - Date.now()), undefined, { signal: session.signal });
+        continue;
+      }
       const unfinished = store.history().some(({ state, candidate }) =>
         ["SIMULATING", "CHECKING"].includes(state)
-        || (state === "READY" && candidate.settings.universe === values.universe));
+        || (state === "READY" && candidate.settings.universe === values.universe && fitOperatorBudget(candidate, complexity)));
       const submissionsPending = autoSubmit && hasSubmissionsToProcess(store, values.universe, goodOnly);
-      const candidatesAvailable = unfinished || Boolean(plan(store, values.universe, values.engine, goodOnly).length);
+      const candidatesAvailable = unfinished || Boolean(plan(store, values.universe, values.engine, goodOnly, complexity).length);
       if (!candidatesAvailable && !submissionsPending) {
         if (values.engine === "legacy") {
           console.log("Đã dùng hết ứng viên trong chế độ legacy. Tiến độ mục tiêu vẫn được lưu.");

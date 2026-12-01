@@ -5,13 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Điều khiển phiên nghiên cứu Alpha trên WorldQuant BRAIN từ localhost.">
   <title>Alpha Research</title>
+  <link rel="icon" type="image/png" href="/alpha-logo.png">
   <link rel="stylesheet" href="/app.css">
   <script src="/app.js" defer></script>
 </head>
 <body>
   <header class="topbar">
     <div class="brand">
-      <span class="brand-mark" aria-hidden="true">α</span>
+      <img class="brand-mark" src="/alpha-logo.png" alt="" width="44" height="44">
       <div>
         <h1>Alpha Research</h1>
         <p>WorldQuant BRAIN</p>
@@ -89,6 +90,14 @@
                 <option value="TOP1000">USA TOP1000 · Delay 1</option>
               </select>
             </label>
+            <label class="field">Độ phức tạp công thức
+              <select name="complexity" id="complexity">
+                <option value="auto" selected>Tự động · luân phiên Gọn, Cân bằng, Sâu</option>
+                <option value="compact">Gọn · tối đa 24 operator</option>
+                <option value="balanced">Cân bằng · tối đa 48 operator</option>
+                <option value="deep">Sâu · tối đa 64 operator</option>
+              </select>
+            </label>
             <div class="field-grid">
               <label class="field">Mục tiêu Alpha
                 <input type="number" name="target" id="target" min="1" max="100" step="1" value="1">
@@ -131,6 +140,7 @@
 
     <section class="console panel" aria-labelledby="console-title">
       <header class="panel-heading console-heading">
+        <div class="window-lights" aria-hidden="true"><span></span><span></span><span></span></div>
         <h2 id="console-title">Terminal</h2>
         <button class="secondary-button compact" id="copy-log" type="button" disabled>Sao chép log</button>
       </header>

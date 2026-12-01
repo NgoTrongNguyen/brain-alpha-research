@@ -11,12 +11,14 @@ import { deliverTelegram, recentPrivateChat, startTelegram, telegramConfig, tele
 import { pollTelegramRemote } from "./lib/telegram-remote.mjs";
 import { windowsRemoteSettings } from "./lib/remote-settings.mjs";
 import { BrainClient, BrainError } from "./lib/brain.mjs";
+import { operatorProfiles } from "./lib/operator-budget.mjs";
 
 const projectRoot = fileURLToPath(new URL("./", import.meta.url));
 const assets = new Map([
   ["/", ["index.html", "text/html; charset=utf-8"]],
   ["/app.css", ["app.css", "text/css; charset=utf-8"]],
   ["/app.js", ["app.js", "text/javascript; charset=utf-8"]],
+  ["/alpha-logo.png", ["alpha-logo.png", "image/png"]],
 ].map(([path, [name, type]]) => [path, { type, buffer: readFileSync(new URL(`./web/${name}`, import.meta.url)) }]));
 
 class HttpError extends Error {
@@ -57,11 +59,16 @@ function parseRun(value) {
   }
   if (!password || password.length > 512) throw new HttpError(400, "Nhập mật khẩu BRAIN.");
   if (!["TOP3000", "TOP1000"].includes(value.universe)) throw new HttpError(400, "Universe không hợp lệ.");
+  const complexity = value.complexity ?? "auto";
+  if (typeof complexity !== "string" || !Object.hasOwn(operatorProfiles, complexity)) {
+    throw new HttpError(400, "Chế độ operator không hợp lệ.");
+  }
   const options = {
     universe: value.universe,
     target: value.target == null ? null : integer(value.target, 100, "Mục tiêu"),
     limit: integer(value.limit, 100, "Số mô phỏng mỗi đợt"),
     parallel: integer(value.parallel, 3, "Mô phỏng đồng thời"),
+    complexity,
     waitSeconds: integer(value.waitSeconds, 3600, "Thời gian chờ"),
     autoSubmit: value.autoSubmit === true,
     goodOnly: value.goodOnly === true,
@@ -75,6 +82,7 @@ function parseRun(value) {
     "--limit", String(options.limit), "--wait", String(options.waitSeconds),
   ];
   if (options.target !== null) args.push("--target", String(options.target));
+  if (complexity !== "auto") args.push("--complexity", complexity);
   if (options.autoSubmit) args.push("--auto-submit");
   if (options.goodOnly) args.push("--good-only");
   if (options.watch) args.push("--watch");
@@ -303,7 +311,7 @@ export function createLocalServer({ launch = launchResearch, telegramOptions = {
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Referrer-Policy", "no-referrer");
-    res.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
+    res.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
     const port = server.address()?.port;
     const host = req.headers.host;
     if (![`127.0.0.1:${port}`, `localhost:${port}`].includes(host)) throw new HttpError(403, "Chỉ hỗ trợ truy cập localhost.");

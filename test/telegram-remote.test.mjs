@@ -27,6 +27,8 @@ test("Telegram supports a bounded batch, a target and familiar Vietnamese reques
   assert.equal(batchSubmit.autoSubmit, true);
   assert.equal(batchSubmit.target, null);
   assert.equal(batchSubmit.limit, 5);
+  assert.equal(remoteCommand("/run 2 ops=compact").options.complexity, "compact");
+  assert.equal(remoteCommand("/run 2 ops=auto").options.complexity, "auto");
   for (const input of ["/run 101", "/run 2 3", "/run 1 TOP500", "/run 1 submit submit", "/run 2; hostname",
     "/run 3 parallel=4", "/run wait=3601", "/run limit=0"]) {
     assert.equal(remoteCommand(input).action, "help");
@@ -127,11 +129,11 @@ test("web setup starts Telegram and reuses saved credentials for web and owner c
     assert.ok(!snapshot.includes(settings.password) && !snapshot.includes(settings.botToken));
     deliver(message(1, "/run 9", { chat: 43 }), message(2, "/run 9", { from: 43 }),
       message(3, "/run 9", { type: "group" }), message(4, "/run 9", { stale: true }),
-      message(5, "/run 2 top1000 good submit"), message(5, "/stop"), message(6, "/run 2"));
+      message(5, "/run 2 top1000 good submit ops=deep"), message(5, "/stop"), message(6, "/run 2"));
     await received(/Đang có phiên/);
     assert.equal(sent.length, 2);
     assert.equal(launches.length, 1);
-    assert.deepEqual(launches[0].slice(-7), ["--target", "2", "--auto-submit", "--good-only", "--new-target", "--db", "test-account.sqlite"]);
+    assert.deepEqual(launches[0].slice(-9), ["--target", "2", "--complexity", "deep", "--auto-submit", "--good-only", "--new-target", "--db", "test-account.sqlite"]);
     assert.deepEqual(credentials, { email: "owner@example.test", password: "test-only" });
     child.emit("message", { type: "progress", current: 1, target: 2 });
     deliver(message(7, "/help"), message(8, "/status"), message(9, "dừng"));

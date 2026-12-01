@@ -49,7 +49,9 @@ test("the dashboard streams logs, routes options, redacts credentials and stops 
   try {
     const page = await fetch(base);
     assert.equal(page.status, 200);
-    assert.match(await page.text(), /autocomplete="current-password"/);
+    const html = await page.text();
+    assert.match(html, /autocomplete="current-password"/);
+    assert.match(html, /<option value="auto" selected>/);
     assert.equal((await fetch(base + "/app.css")).status, 200);
     assert.equal((await fetch(base + "/app.js")).status, 200);
     assert.equal((await send("/api/run", data, "http://other.invalid")).status, 403);
@@ -89,6 +91,7 @@ test("the dashboard streams logs, routes options, redacts credentials and stops 
     assert.match(events, /Tiến độ đã lưu/);
     const snapshot = await (await fetch(base + "/api/state")).json();
     assert.equal(snapshot.state.phase, "stopped");
+    assert.equal(snapshot.state.options.complexity, "auto");
     assert.match(snapshot.lines.at(-1).text, /Tiến độ đã lưu/);
   } finally {
     if (reader) await reader.cancel().catch(() => {});

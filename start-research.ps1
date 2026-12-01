@@ -17,6 +17,9 @@ param(
     [ValidateSet('v2', 'legacy')]
     [string] $Engine = 'v2',
 
+    [ValidateSet('auto', 'compact', 'balanced', 'deep')]
+    [string] $Complexity,
+
     [switch] $NewTarget,
 
     [switch] $AutoSubmit,
@@ -27,6 +30,9 @@ param(
 )
 
 $launchArguments = @('research.mjs', 'run', '--limit', $Limit, '--universe', $Universe, '--engine', $Engine)
+if ($Complexity) {
+    $launchArguments += @('--complexity', $Complexity)
+}
 if ($PSBoundParameters.ContainsKey('WaitSeconds')) {
     $launchArguments += @('--wait', $WaitSeconds)
 }

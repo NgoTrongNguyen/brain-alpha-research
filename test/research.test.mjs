@@ -3,7 +3,7 @@ import { mkdtempSync, rmdirSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { BrainClient, BrainError } from "../lib/brain.mjs";
+import { BrainClient, BrainError, BrainNetworkError } from "../lib/brain.mjs";
 import { assessResearch, dailyPnl, evaluate, trainingPnl } from "../lib/evaluate.mjs";
 import { canonicalSignal, expressionFeatures, rankCandidates, simulationIdentity } from "../lib/hypotheses.mjs";
 import { benchmark, operatorCalls } from "../lib/benchmark.mjs";
@@ -34,6 +34,78 @@ function verified(store, candidate, alphaId, daily) {
   job = store.update(job, "CHECKING", { alphaId });
   return store.archive(job, evaluate({ is: { checks: passChecks }, test: { sharpe: 1.1 } }), daily);
 }
+
+const brokenConnection = code => new TypeError("fetch failed", { cause: Object.assign(new Error("transport"), { code }) });
+
+test("safe reads retry transport errors and a simulation POST keeps its uncertainty explicit", async () => {
+  const attempts = [];
+  const brain = new BrainClient(async (url, request) => {
+    attempts.push([request.method, url.pathname]);
+    if (request.method === "GET" && attempts.length === 2) return response({ id: "READ" });
+    throw brokenConnection(request.method === "POST" ? "ECONNRESET" : "UND_ERR_SOCKET");
+  }, async () => {});
+  assert.deepEqual(await brain.alpha("READ"), { id: "READ" });
+  await assert.rejects(brain.start({ expression: "rank(close)", settings: {} }),
+    error => error instanceof BrainNetworkError && !error.notSent && /POST \/simulations \(ECONNRESET\)/.test(error.message));
+  assert.equal(attempts.filter(([method]) => method === "POST").length, 1);
+  const noDns = new BrainClient(async () => { throw brokenConnection("ENOTFOUND"); });
+  await assert.rejects(noDns.start({ expression: "rank(close)", settings: {} }), error => error.notSent === true);
+});
+
+test("an interrupted simulation POST does not stop existing simulations or get replayed", async () => {
+  const store = new ResearchStore(":memory:");
+  try {
+    const [{ candidate: a }] = plan(store, "TOP3000");
+    store.enqueue(a);
+    let requests = 0;
+    const brain = {
+      async start() {
+        if (++requests === 1) return { location: "first", retrySeconds: 0.3 };
+        throw new BrainNetworkError("POST", "/simulations", brokenConnection("ECONNRESET"));
+      },
+      async simulation() { return { alphaId: "FINISHED" }; },
+      async alpha(id) { return { id, name: "Alpha 01", regular: { code: a.expression }, settings: a.settings, is: { checks: passChecks } }; },
+      async pnl() { return { data: null }; },
+    };
+    const result = await run(store, brain, { universe: "TOP3000", parallel: 3, limit: 3, waitSeconds: 2 });
+    assert.equal(requests, 2);
+    assert.equal(result.started, 1);
+    assert.equal(result.resync, true);
+    assert.equal(store.job(a.id).state, "SUBMITTABLE");
+    const unresolved = store.history().find(job => job.state === "NEEDS_REVIEW");
+    assert.ok(unresolved && !unresolved.simulation_url);
+    const candidate = unresolved.candidate;
+    const draft = id => ({ id, status: "UNSUBMITTED", regular: { code: candidate.expression }, settings: candidate.settings,
+      dateCreated: new Date().toISOString() });
+    const sync = (...entries) => syncAccount(store, { async *accountAlphas() { yield* entries; } });
+    await sync(draft("MATCH1"), draft("MATCH2"));
+    assert.equal(store.job(unresolved.id).state, "NEEDS_REVIEW");
+    await sync({ ...draft("OLD"), dateCreated: "2020-01-01T00:00:00Z" }, draft("MATCH1"),
+      { ...draft("SETTINGS2"), settings: { ...candidate.settings, testPeriod: "P2Y" } });
+    assert.equal(store.job(unresolved.id).state, "CHECKING");
+    assert.equal(store.job(unresolved.id).alpha_id, "MATCH1");
+    assert.equal(requests, 2);
+    assert.notEqual(unresolved.id, a.id);
+  } finally { store.close(); }
+});
+
+test("a connection failure reading an Alpha keeps the transition to CHECKING", async () => {
+  const store = new ResearchStore(":memory:");
+  try {
+    const [{ candidate }] = plan(store, "TOP3000");
+    store.update(store.enqueue(candidate), "SIMULATING", { location: "first" });
+    const brain = {
+      async simulation() { return { alphaId: "FRESH" }; },
+      async alpha() { throw new BrainNetworkError("GET", "/alphas/FRESH", brokenConnection("UND_ERR_SOCKET")); },
+      async start() { assert.fail("Should finish the deferred read before starting another simulation"); },
+    };
+    const result = await run(store, brain, { universe: "TOP3000", parallel: 3, limit: 2, waitSeconds: 1 });
+    assert.equal(result.started, 0);
+    assert.equal(store.job(candidate.id).state, "CHECKING");
+    assert.equal(store.job(candidate.id).alpha_id, "FRESH");
+    assert.ok(result.retryAt > Date.now());
+  } finally { store.close(); }
+});
 
 test("OS, holdout and overall grade are recorded separately, including absent period grades", () => {
   const result = evaluate({grade:"average", test:{sharpe:2.1}, os:{sharpe:0.71,grade:"good"}});
@@ -915,6 +987,7 @@ test("auto-submit rechecks current BRAIN gates and counts only confirmed submiss
     store.advanceSubmission(store.submission("GOOD1"), "PENDING");
     await run(store, brain, options);
     assert.equal(store.countSubmitted("TOP3000"), 1);
+    assert.equal(store.references().find(r => r.alphaId === "GOOD1").submitted, true);
     assert.equal(store.submission("GOOD1").submitted_at, "2026-11-27T09:00:00Z");
     assert.deepEqual(requests.filter((line) => line.startsWith("POST ")), ["POST /alphas/GOOD1/submit"]);
     assert.ok(!store.reserveSubmission(store.job(stale.id), 1));
